@@ -1,0 +1,6 @@
+{
+  "name": "Tense Quest – Save the Timeline",
+  "description": "An interactive sci-fi educational game for B1 English learners to master 10 English tenses and repair the timeline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
