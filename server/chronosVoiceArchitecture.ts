@@ -152,6 +152,7 @@ export function createChronosVoiceService(
     : null;
 
   const audioCache = new Map<string, ChronosSynthesizedAudio>();
+  let geminiTtsUnavailable = false;
 
   async function callElevenLabs(
     text: string,
@@ -211,7 +212,7 @@ export function createChronosVoiceService(
     text: string,
     language: ChronosVoiceLanguage
   ): Promise<ChronosSynthesizedAudio> {
-    if (!ttsAi) {
+    if (!ttsAi || geminiTtsUnavailable) {
       throw new Error('Gemini TTS client unavailable');
     }
 
@@ -228,78 +229,89 @@ export function createChronosVoiceService(
         ? 'Deep, mature, resonant male guardian of time speaking clear authoritative French with calm gravitas.'
         : 'Deep, mature, resonant male guardian of time speaking clear authoritative British English with calm gravitas.';
 
-    const response = await ttsAi.models.generateContent({
-      model: 'gemini-3.8-flash-lite-tts',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text,
-              speechMetadata: {
-                style: stylePrompt,
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: {
+                  style: stylePrompt,
+                },
               },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Charon' },
             },
-          ],
-        },
-      ],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Charon' },
           },
         },
-      },
-    });
+      });
 
-    const base64Audio =
-      response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!base64Audio) {
-      throw new Error('Gemini TTS returned no audio payload');
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        throw new Error('Gemini TTS returned no audio payload');
+      }
+
+      const audio: ChronosSynthesizedAudio = {
+        buffer: Buffer.from(base64Audio, 'base64'),
+        mimeType: 'audio/wav',
+        provider: 'gemini-tts',
+      };
+      audioCache.set(cacheKey, audio);
+      clampCacheMap(audioCache, MAX_CACHE_ENTRIES);
+      return audio;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/403|PERMISSION_DENIED|free tier is not available/i.test(msg)) {
+        geminiTtsUnavailable = true;
+      }
+      throw err;
     }
-
-    const audio: ChronosSynthesizedAudio = {
-      buffer: Buffer.from(base64Audio, 'base64'),
-      mimeType: 'audio/wav',
-      provider: 'gemini-tts',
-    };
-    audioCache.set(cacheKey, audio);
-    clampCacheMap(audioCache, MAX_CACHE_ENTRIES);
-    return audio;
   }
 
   return {
     getVoiceStatus() {
       const providers: Array<'elevenlabs' | 'gemini-tts'> = [];
       if (elevenlabsKey) providers.push('elevenlabs');
-      if (geminiKey) providers.push('gemini-tts');
+      if (geminiKey && !geminiTtsUnavailable) providers.push('gemini-tts');
       return {
         configured: providers.length > 0,
         elevenlabsConfigured: Boolean(elevenlabsKey),
-        geminiConfigured: Boolean(geminiKey),
+        geminiConfigured: Boolean(geminiKey && !geminiTtsUnavailable),
         providers,
       };
     },
 
     getStatus() {
       return {
-        configured: Boolean(elevenlabsKey || geminiKey),
+        configured: Boolean(elevenlabsKey || (geminiKey && !geminiTtsUnavailable)),
         targetModels: [
           ...(elevenlabsKey ? ['eleven_multilingual_v2'] : []),
-          ...(geminiKey ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts'] : []),
+          ...(geminiKey && !geminiTtsUnavailable
+            ? ['gemini-4-hydrogen', 'gemini-3.8-flash-lite-tts']
+            : []),
         ],
       };
     },
 
     async synthesizeSpeech(payload) {
-      if (!elevenlabsKey && !geminiKey) {
+      const canUseGemini = Boolean(geminiKey && !geminiTtsUnavailable);
+      if (!elevenlabsKey && !canUseGemini) {
         return {
           ok: false,
           status: 503,
           code: 'VOICE_UNCONFIGURED',
           message:
-            'No server-side AI voice provider key (ELEVENLABS_API_KEY or GEMINI_API_KEY) is configured.',
+            'No server-side AI voice provider key (ELEVENLABS_API_KEY or billed GEMINI_API_KEY) is active.',
         };
       }
 
@@ -308,7 +320,7 @@ export function createChronosVoiceService(
           const audio = await callElevenLabs(payload.text, payload.language);
           return { ok: true, audio };
         } catch (err) {
-          if (!geminiKey) {
+          if (!canUseGemini) {
             return {
               ok: false,
               status: 502,
@@ -322,15 +334,15 @@ export function createChronosVoiceService(
         }
       }
 
-      if (geminiKey) {
+      if (canUseGemini) {
         try {
           const audio = await callGeminiTts(payload.text, payload.language);
           return { ok: true, audio };
         } catch (err) {
           return {
             ok: false,
-            status: 502,
-            code: 'GEMINI_TTS_FAILED',
+            status: geminiTtsUnavailable ? 503 : 502,
+            code: geminiTtsUnavailable ? 'VOICE_UNCONFIGURED' : 'GEMINI_TTS_FAILED',
             message:
               err instanceof Error
                 ? err.message

@@ -68,6 +68,7 @@ interface World2MissionViewProps {
   onBackToDashboard: () => void;
   onGoToWorld3: () => void;
   onOpenResults: () => void;
+  onStartNewGame: () => void;
 }
 
 const PAST_COMPARISON_GUIDE = [
@@ -98,6 +99,7 @@ export function World2MissionView({
   onBackToDashboard,
   onGoToWorld3,
   onOpenResults,
+  onStartNewGame,
 }: World2MissionViewProps) {
   const world = WORLDS.find((w) => w.id === 'world-2')!;
   const world2Tenses = useMemo(
@@ -1475,6 +1477,15 @@ export function World2MissionView({
               className="px-5 py-3.5 rounded-xl text-sm font-medium text-slate-300 border border-slate-700 bg-slate-900/80 hover:text-white transition-colors min-h-[46px]"
             >
               Replay Challenges
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartNewGame}
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-medium border border-rose-500/30 bg-rose-950/20 text-rose-200 hover:bg-rose-950/40 transition-colors min-h-[46px]"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>New Game</span>
             </button>
           </div>
         </section>

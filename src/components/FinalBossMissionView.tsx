@@ -84,6 +84,7 @@ interface FinalBossMissionViewProps {
   onResetFinalBoss: () => void;
   onBackToDashboard: () => void;
   onOpenResults: () => void;
+  onStartNewGame: () => void;
 }
 
 export function FinalBossMissionView({
@@ -97,6 +98,7 @@ export function FinalBossMissionView({
   onResetFinalBoss,
   onBackToDashboard,
   onOpenResults,
+  onStartNewGame,
 }: FinalBossMissionViewProps) {
   const bossWorld = WORLDS.find((w) => w.id === 'final-boss')!;
   const bossUnlocked = isWorldUnlocked('final-boss', progress);
@@ -125,9 +127,15 @@ export function FinalBossMissionView({
   } | null>(null);
 
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState<BadgeId[]>([]);
-  const [studentNameInput, setStudentNameInput] = useState(progress.nickname);
+  const [studentNameInput, setStudentNameInput] = useState(
+    progress.firstName || progress.nickname
+  );
   const [copiedCode, setCopiedCode] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'mistakes' | 'all'>('mistakes');
+
+  useEffect(() => {
+    setStudentNameInput(progress.firstName || progress.nickname);
+  }, [progress.firstName, progress.nickname]);
 
   const { speak: speakChronos, stop: stopChronos } = useChronosVoice();
   const hasSpokenBossIntroRef = useRef(false);
@@ -1626,6 +1634,15 @@ export function FinalBossMissionView({
                 className="px-5 py-3 rounded-xl text-sm font-medium border border-slate-700 bg-slate-900/80 text-slate-200 hover:text-white transition-colors min-h-[44px]"
               >
                 Mission Control
+              </button>
+
+              <button
+                type="button"
+                onClick={onStartNewGame}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-medium border border-rose-500/30 bg-rose-950/20 text-rose-200 hover:bg-rose-950/40 transition-colors min-h-[44px]"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>New Game</span>
               </button>
             </div>
           </section>

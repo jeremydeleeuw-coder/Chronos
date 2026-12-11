@@ -11,6 +11,7 @@ interface MissionDashboardProps {
   onOpenTraining: () => void;
   onOpenResults: () => void;
   onToggleSandbox: () => void;
+  onStartNewGame: () => void;
 }
 
 export function MissionDashboard({
@@ -20,6 +21,7 @@ export function MissionDashboard({
   onOpenTraining,
   onOpenResults,
   onToggleSandbox,
+  onStartNewGame,
 }: MissionDashboardProps) {
   const fourWorlds = WORLDS.filter((w) => w.id !== 'final-boss');
   const bossWorld = WORLDS.find((w) => w.id === 'final-boss')!;
@@ -41,9 +43,10 @@ export function MissionDashboard({
           <div className="space-y-1.5">
             <p className="text-xs font-mono text-cyan-300">
               Mission Control · {rank}
+              {progress.studentClass ? ` · Class ${progress.studentClass}` : ''}
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-white text-balance">
-              Welcome back, {progress.nickname}
+              Welcome back, {progress.firstName || progress.nickname}
             </h1>
             <p className="text-sm text-slate-300 max-w-2xl">
               Select a temporal sector below to revise the target grammar and repair the timeline. Need a quick grammar check first? Visit the Training Centre anytime.
@@ -65,6 +68,14 @@ export function MissionDashboard({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold border border-violet-400/35 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20 transition-colors min-h-[42px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
             >
               <span>View Agent Report</span>
+            </button>
+            <button
+              type="button"
+              onClick={onStartNewGame}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-rose-500/30 bg-rose-950/20 text-rose-200 hover:bg-rose-950/40 transition-colors min-h-[42px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>New Game</span>
             </button>
           </div>
         </div>

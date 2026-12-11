@@ -505,6 +505,8 @@ export interface InProgressSession {
 }
 
 export interface AgentProgress {
+  firstName: string;
+  studentClass: string;
   nickname: string;
   soundEnabled: boolean;
   chronosVoiceEnabled: boolean;

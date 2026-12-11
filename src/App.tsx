@@ -36,6 +36,7 @@ import { World4MissionView } from './components/World4MissionView';
 import { ChronosVoiceSettings } from './types/chronosVoice';
 import { ChronosVoiceProvider } from './context/ChronosVoiceContext';
 import { chronosVoiceEngine } from './services/chronosVoiceEngine';
+import { saveResultToFirestore } from './firebase/firestoreResults';
 import { FinalBossMissionView } from './components/FinalBossMissionView';
 import { ResultsView } from './components/ResultsView';
 
@@ -64,9 +65,23 @@ export default function App() {
   const handleUpdateNickname = useCallback((nickname: string) => {
     setProgress((prev) => ({
       ...prev,
-      nickname: nickname.slice(0, 24),
+      nickname: nickname.slice(0, 32),
     }));
   }, []);
+
+  const handleUpdateStudentIdentity = useCallback(
+    (firstName: string, studentClass: string) => {
+      const cleanName = firstName.slice(0, 32);
+      const cleanClass = studentClass.slice(0, 20);
+      setProgress((prev) => ({
+        ...prev,
+        firstName: cleanName,
+        studentClass: cleanClass,
+        nickname: cleanName.trim() || 'Agent Nova',
+      }));
+    },
+    []
+  );
 
   const handleToggleSound = useCallback(() => {
     setProgress((prev) => {
@@ -366,6 +381,23 @@ export default function App() {
         return nextState;
       });
 
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions,
+        mission: `World 1 - Challenge ${challengeNumber}`,
+      });
+      if (world1Finished) {
+        void saveResultToFirestore({
+          firstName: progress.firstName || progress.nickname,
+          studentClass: progress.studentClass,
+          score: totalBestCorrect,
+          totalQuestions: totalWorld1Questions,
+          mission: 'World 1 - The Present World (Complete)',
+        });
+      }
+
       return unlockedNow;
     },
     [progress]
@@ -562,6 +594,23 @@ export default function App() {
         nextState.unlockedBadges = evaluateBadges(nextState);
         return nextState;
       });
+
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions,
+        mission: `World 2 - Challenge ${challengeNumber}`,
+      });
+      if (world2Finished) {
+        void saveResultToFirestore({
+          firstName: progress.firstName || progress.nickname,
+          studentClass: progress.studentClass,
+          score: totalBestCorrect,
+          totalQuestions: totalWorld2Questions,
+          mission: 'World 2 - The Lost Past (Complete)',
+        });
+      }
 
       return unlockedNow;
     },
@@ -760,6 +809,23 @@ export default function App() {
         return nextState;
       });
 
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions,
+        mission: `World 3 - Challenge ${challengeNumber}`,
+      });
+      if (world3Finished) {
+        void saveResultToFirestore({
+          firstName: progress.firstName || progress.nickname,
+          studentClass: progress.studentClass,
+          score: totalBestCorrect,
+          totalQuestions: totalWorld3Questions,
+          mission: 'World 3 - The Future Zone (Complete)',
+        });
+      }
+
       return unlockedNow;
     },
     [progress]
@@ -956,6 +1022,23 @@ export default function App() {
         nextState.unlockedBadges = evaluateBadges(nextState);
         return nextState;
       });
+
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions,
+        mission: `World 4 - Challenge ${challengeNumber}`,
+      });
+      if (world4Finished) {
+        void saveResultToFirestore({
+          firstName: progress.firstName || progress.nickname,
+          studentClass: progress.studentClass,
+          score: totalBestCorrect,
+          totalQuestions: totalWorld4Questions,
+          mission: 'World 4 - The Time Paradox (Complete)',
+        });
+      }
 
       return unlockedNow;
     },
@@ -1225,6 +1308,23 @@ export default function App() {
         return nextState;
       });
 
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions,
+        mission: `Final Boss - Stage ${stageNumber}`,
+      });
+      if (bossFinished) {
+        void saveResultToFirestore({
+          firstName: progress.firstName || progress.nickname,
+          studentClass: progress.studentClass,
+          score: totalBestCorrect,
+          totalQuestions: totalBossQuestions,
+          mission: 'Final Boss - The Last Time Paradox (Complete)',
+        });
+      }
+
       return unlockedNow;
     },
     [progress]
@@ -1241,19 +1341,26 @@ export default function App() {
   }, []);
 
   const handleResetFinalBoss = useCallback(() => {
-    setProgress((prev) => ({
-      ...prev,
-      finalBoss: {
-        unlockedStageNumber: 1,
-        completedStages: [],
-        stageResults: {},
-        attemptsByQuestion: {},
-        activeStage: null,
-        completedAt: prev.finalBoss.completedAt,
-        completionCode: prev.finalBoss.completionCode,
-        lastRunXp: 0,
-      },
-    }));
+    setProgress((prev) => {
+      const { ['final-boss']: _removedBossScore, ...remainingWorldScores } =
+        prev.worldScores;
+      return {
+        ...prev,
+        xp: Math.max(0, prev.xp - (prev.finalBoss.lastRunXp || 0)),
+        completedWorlds: prev.completedWorlds.filter((w) => w !== 'final-boss'),
+        worldScores: remainingWorldScores,
+        finalBoss: {
+          unlockedStageNumber: 1,
+          completedStages: [],
+          stageResults: {},
+          attemptsByQuestion: {},
+          activeStage: null,
+          completedAt: null,
+          completionCode: null,
+          lastRunXp: 0,
+        },
+      };
+    });
   }, []);
 
   // Final Boss answer recorder
@@ -1345,6 +1452,14 @@ export default function App() {
         return nextState;
       });
 
+      void saveResultToFirestore({
+        firstName: progress.firstName || progress.nickname,
+        studentClass: progress.studentClass,
+        score: correctCount,
+        totalQuestions: totalCount,
+        mission: worldId,
+      });
+
       return unlockedNow;
     },
     [progress]
@@ -1357,11 +1472,17 @@ export default function App() {
     }));
   }, []);
 
-  const handleResetProgress = useCallback(() => {
-    const fresh = clearProgress();
-    setProgress(fresh);
+  const handleStartNewGame = useCallback(() => {
+    chronosVoiceEngine.stop();
+    setProgress((prev) => {
+      soundFX.click(prev.soundEnabled);
+      return clearProgress(prev);
+    });
     setActiveWorldId('world-1');
+    setResumeFlag(false);
+    setTrainingTenseId(undefined);
     setCurrentPage('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const handleNavigate = useCallback(
@@ -1394,9 +1515,10 @@ export default function App() {
       {currentPage === 'home' ? (
         <HomeScreen
           progress={progress}
-          onUpdateNickname={handleUpdateNickname}
+          onUpdateStudentIdentity={handleUpdateStudentIdentity}
           onToggleSound={handleToggleSound}
           onStartMission={() => handleNavigate('dashboard')}
+          onStartNewGame={handleStartNewGame}
           onResumeInProgress={handleResumeSession}
           onOpenTraining={() => handleNavigate('training')}
         />
@@ -1418,6 +1540,7 @@ export default function App() {
             onOpenTraining={() => handleNavigate('training')}
             onOpenResults={() => handleNavigate('results')}
             onToggleSandbox={handleToggleSandbox}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1441,6 +1564,7 @@ export default function App() {
             onBackToDashboard={() => handleNavigate('dashboard')}
             onGoToWorld2={() => handleSelectWorld('world-2')}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1455,6 +1579,7 @@ export default function App() {
             onBackToDashboard={() => handleNavigate('dashboard')}
             onGoToWorld3={() => handleSelectWorld('world-3')}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1469,6 +1594,7 @@ export default function App() {
             onBackToDashboard={() => handleNavigate('dashboard')}
             onGoToWorld4={() => handleSelectWorld('world-4')}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1483,6 +1609,7 @@ export default function App() {
             onBackToDashboard={() => handleNavigate('dashboard')}
             onGoToFinalBoss={() => handleSelectWorld('final-boss')}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1498,6 +1625,7 @@ export default function App() {
             onResetFinalBoss={handleResetFinalBoss}
             onBackToDashboard={() => handleNavigate('dashboard')}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1518,6 +1646,7 @@ export default function App() {
             onBackToDashboard={() => handleNavigate('dashboard')}
             onNavigateWorld={handleSelectWorld}
             onOpenResults={() => handleNavigate('results')}
+            onStartNewGame={handleStartNewGame}
           />
         )}
 
@@ -1529,7 +1658,7 @@ export default function App() {
               handleNavigate('training');
             }}
             onUpdateNickname={handleUpdateNickname}
-            onResetProgress={handleResetProgress}
+            onResetProgress={handleStartNewGame}
             onBackToDashboard={() => handleNavigate('dashboard')}
           />
         )}

@@ -49,6 +49,7 @@ interface MissionViewProps {
   onBackToDashboard: () => void;
   onNavigateWorld: (worldId: WorldId) => void;
   onOpenResults: () => void;
+  onStartNewGame: () => void;
 }
 
 const ENCOURAGING_MESSAGES = [
@@ -69,6 +70,7 @@ export function MissionView({
   onBackToDashboard,
   onNavigateWorld,
   onOpenResults,
+  onStartNewGame,
 }: MissionViewProps) {
   const world = WORLDS.find((w) => w.id === worldId) ?? WORLDS[0];
   const worldExercises = useMemo(
@@ -941,6 +943,15 @@ export function MissionView({
             >
               <RotateCcw className="w-4 h-4" />
               <span>Replay Mission</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStartNewGame}
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl text-sm font-medium border border-rose-500/30 bg-rose-950/20 text-rose-200 hover:bg-rose-950/40 transition-colors min-h-[46px]"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>New Game</span>
             </button>
           </div>
         </section>

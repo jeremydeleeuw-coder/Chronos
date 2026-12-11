@@ -53,6 +53,8 @@ export const DEFAULT_FINAL_BOSS_PROGRESS: FinalBossProgress = {
 };
 
 export const DEFAULT_PROGRESS: AgentProgress = {
+  firstName: '',
+  studentClass: '',
   nickname: 'Agent Nova',
   soundEnabled: true,
   chronosVoiceEnabled: true,
@@ -83,6 +85,9 @@ export function loadProgress(): AgentProgress {
     return {
       ...DEFAULT_PROGRESS,
       ...parsed,
+      firstName: typeof parsed.firstName === 'string' ? parsed.firstName : '',
+      studentClass:
+        typeof parsed.studentClass === 'string' ? parsed.studentClass : '',
       chronosVoiceEnabled:
         typeof parsed.chronosVoiceEnabled === 'boolean'
           ? parsed.chronosVoiceEnabled
@@ -175,17 +180,68 @@ export function saveProgress(progress: AgentProgress): void {
   }
 }
 
-export function clearProgress(): AgentProgress {
+export function clearProgress(preserveAudioFrom?: AgentProgress): AgentProgress {
   if (typeof window !== 'undefined') {
     window.localStorage.removeItem(STORAGE_KEY);
   }
   return {
-    ...DEFAULT_PROGRESS,
-    world1: { ...DEFAULT_WORLD1_PROGRESS },
-    world2: { ...DEFAULT_WORLD2_PROGRESS },
-    world3: { ...DEFAULT_WORLD3_PROGRESS },
-    world4: { ...DEFAULT_WORLD4_PROGRESS },
-    finalBoss: { ...DEFAULT_FINAL_BOSS_PROGRESS },
+    firstName: '',
+    studentClass: '',
+    nickname: 'Agent Nova',
+    soundEnabled: preserveAudioFrom
+      ? preserveAudioFrom.soundEnabled
+      : DEFAULT_PROGRESS.soundEnabled,
+    chronosVoiceEnabled: preserveAudioFrom
+      ? preserveAudioFrom.chronosVoiceEnabled
+      : DEFAULT_PROGRESS.chronosVoiceEnabled,
+    chronosVoiceRate: preserveAudioFrom
+      ? preserveAudioFrom.chronosVoiceRate
+      : DEFAULT_PROGRESS.chronosVoiceRate,
+    chronosVoiceLang: preserveAudioFrom
+      ? preserveAudioFrom.chronosVoiceLang
+      : DEFAULT_PROGRESS.chronosVoiceLang,
+    sandboxUnlockAll: false,
+    xp: 0,
+    completedWorlds: [],
+    worldScores: {},
+    inProgressSession: null,
+    world1: {
+      unlockedChallengeNumber: 1,
+      completedChallenges: [],
+      challengeResults: {},
+      activeChallenge: null,
+    },
+    world2: {
+      unlockedChallengeNumber: 1,
+      completedChallenges: [],
+      challengeResults: {},
+      activeChallenge: null,
+    },
+    world3: {
+      unlockedChallengeNumber: 1,
+      completedChallenges: [],
+      challengeResults: {},
+      activeChallenge: null,
+    },
+    world4: {
+      unlockedChallengeNumber: 1,
+      completedChallenges: [],
+      challengeResults: {},
+      activeChallenge: null,
+    },
+    finalBoss: {
+      unlockedStageNumber: 1,
+      completedStages: [],
+      stageResults: {},
+      attemptsByQuestion: {},
+      activeStage: null,
+      completedAt: null,
+      completionCode: null,
+      lastRunXp: 0,
+    },
+    tenseStats: {},
+    unlockedBadges: [],
+    reviewedTenses: [],
     lastUpdated: new Date().toISOString(),
   };
 }

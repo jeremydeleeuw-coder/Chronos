@@ -1,34 +1,69 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Play, BookOpen, Volume2, VolumeX, ArrowRight, RotateCcw } from 'lucide-react';
 import { AgentProgress } from '../types/game';
 import { ArtImage } from './ArtImage';
+import { chronosVoiceEngine } from '../services/chronosVoiceEngine';
 
 interface HomeScreenProps {
   progress: AgentProgress;
-  onUpdateNickname: (nickname: string) => void;
+  onUpdateStudentIdentity: (firstName: string, studentClass: string) => void;
   onToggleSound: () => void;
   onStartMission: () => void;
+  onStartNewGame: () => void;
   onResumeInProgress: () => void;
   onOpenTraining: () => void;
 }
 
-const CALLSIGNS = ['Agent Nova', 'Agent Orion', 'Agent Lyra', 'Agent Vega'];
-
 export function HomeScreen({
   progress,
-  onUpdateNickname,
+  onUpdateStudentIdentity,
   onToggleSound,
   onStartMission,
+  onStartNewGame,
   onResumeInProgress,
   onOpenTraining,
 }: HomeScreenProps) {
-  const [nameInput, setNameInput] = useState(progress.nickname || 'Agent Nova');
+  const [firstNameInput, setFirstNameInput] = useState(progress.firstName || '');
+  const [classInput, setClassInput] = useState(progress.studentClass || '');
+  const [formError, setFormError] = useState('');
+  const firstNameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setFirstNameInput(progress.firstName || '');
+    setClassInput(progress.studentClass || '');
+    if (!progress.firstName && !progress.studentClass) {
+      setFormError('');
+    }
+  }, [progress.firstName, progress.studentClass]);
+
+  const validateAndSync = (): boolean => {
+    chronosVoiceEngine.unlockAudio();
+    const cleanName = firstNameInput.trim();
+    const cleanClass = classInput.trim();
+    if (!cleanName || !cleanClass) {
+      setFormError('Please enter both your first name and your class before starting.');
+      return false;
+    }
+    setFormError('');
+    onUpdateStudentIdentity(cleanName, cleanClass);
+    return true;
+  };
 
   const handleSaveNameAndStart = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = nameInput.trim() || 'Agent Nova';
-    onUpdateNickname(cleaned);
+    if (!validateAndSync()) return;
     onStartMission();
+  };
+
+  const handleStartNewGameClick = () => {
+    chronosVoiceEngine.unlockAudio();
+    setFirstNameInput('');
+    setClassInput('');
+    setFormError('');
+    onStartNewGame();
+    window.setTimeout(() => {
+      firstNameInputRef.current?.focus();
+    }, 0);
   };
 
   const hasActiveCheckpoint =
@@ -58,7 +93,10 @@ export function HomeScreen({
         </div>
         <button
           type="button"
-          onClick={onToggleSound}
+          onClick={() => {
+            chronosVoiceEngine.unlockAudio();
+            onToggleSound();
+          }}
           aria-label={progress.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg border border-cyan-400/25 bg-slate-900/80 text-slate-200 hover:border-cyan-400/60 hover:text-white transition-colors min-h-[40px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
         >
@@ -73,7 +111,7 @@ export function HomeScreen({
 
       {/* Main Hero Split */}
       <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-        {/* Left Column: Story, Nickname, Primary CTA */}
+        {/* Left Column: Story, Student First Name & Class, Primary CTA */}
         <div className="lg:col-span-6 space-y-7">
           <div className="space-y-3">
             <p className="text-sm font-medium text-cyan-300 tracking-wide">
@@ -96,64 +134,102 @@ export function HomeScreen({
             </p>
           </div>
 
-          {/* Agent Nickname Form */}
+          {/* Student First Name & Class Form */}
           <form onSubmit={handleSaveNameAndStart} className="space-y-4">
-            <div className="space-y-2">
-              <label
-                htmlFor="agent-nickname"
-                className="block text-sm font-medium text-slate-200"
-              >
-                Choose your Time Agent nickname
-              </label>
-              <input
-                id="agent-nickname"
-                type="text"
-                maxLength={24}
-                value={nameInput}
-                onChange={(e) => {
-                  setNameInput(e.target.value);
-                  onUpdateNickname(e.target.value);
-                }}
-                placeholder="Enter your agent nickname..."
-                className="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-cyan-500/30 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/25 transition-colors"
-              />
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs text-slate-400">Quick callsigns:</span>
-                {CALLSIGNS.map((sign) => (
-                  <button
-                    key={sign}
-                    type="button"
-                    onClick={() => {
-                      setNameInput(sign);
-                      onUpdateNickname(sign);
-                    }}
-                    className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
-                      nameInput === sign
-                        ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200'
-                        : 'border-slate-700/80 bg-slate-900/70 text-slate-300 hover:border-slate-500 hover:text-white'
-                    }`}
-                  >
-                    {sign}
-                  </button>
-                ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="student-first-name"
+                  className="block text-sm font-medium text-slate-200"
+                >
+                  First Name
+                </label>
+                <input
+                  ref={firstNameInputRef}
+                  id="student-first-name"
+                  type="text"
+                  required
+                  maxLength={32}
+                  value={firstNameInput}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setFirstNameInput(nextName);
+                    setFormError('');
+                    onUpdateStudentIdentity(nextName, classInput);
+                  }}
+                  placeholder="Enter your first name..."
+                  className="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-cyan-500/30 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/25 transition-colors"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="student-class"
+                  className="block text-sm font-medium text-slate-200"
+                >
+                  Class
+                </label>
+                <input
+                  id="student-class"
+                  type="text"
+                  required
+                  maxLength={20}
+                  value={classInput}
+                  onChange={(e) => {
+                    const nextClass = e.target.value;
+                    setClassInput(nextClass);
+                    setFormError('');
+                    onUpdateStudentIdentity(firstNameInput, nextClass);
+                  }}
+                  placeholder="e.g. 4A, 5B..."
+                  className="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-cyan-500/30 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/25 transition-colors"
+                />
               </div>
             </div>
 
+            {formError && (
+              <p role="alert" className="text-xs font-medium text-amber-300">
+                {formError}
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl font-display text-base font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-blue-400 hover:from-cyan-300 hover:to-blue-300 shadow-[0_0_28px_rgba(34,211,238,0.35)] transition-all cursor-pointer min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>{hasSavedProgress ? 'Continue to Mission Control' : 'Start Your Mission'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {hasSavedProgress ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleStartNewGameClick}
+                    className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl font-display text-base font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-blue-400 hover:from-cyan-300 hover:to-blue-300 shadow-[0_0_28px_rgba(34,211,238,0.35)] transition-all cursor-pointer min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Start New Game</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold text-cyan-200 border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/20 transition-colors min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>Continue Saved Mission</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl font-display text-base font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-blue-400 hover:from-cyan-300 hover:to-blue-300 shadow-[0_0_28px_rgba(34,211,238,0.35)] transition-all cursor-pointer min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Start Your Mission</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
 
               {hasActiveCheckpoint && (
                 <button
                   type="button"
                   onClick={() => {
-                    onUpdateNickname(nameInput.trim() || 'Agent Nova');
+                    if (!validateAndSync()) return;
                     onResumeInProgress();
                   }}
                   className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold text-cyan-200 border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/20 transition-colors min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
@@ -166,7 +242,7 @@ export function HomeScreen({
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateNickname(nameInput.trim() || 'Agent Nova');
+                  if (!validateAndSync()) return;
                   onOpenTraining();
                 }}
                 className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl text-sm font-semibold text-slate-200 border border-slate-700 bg-slate-900/80 hover:border-violet-400/50 hover:text-white transition-colors min-h-[48px] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
@@ -261,7 +337,7 @@ export function HomeScreen({
       {/* Quiet Footer */}
       <footer className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 text-xs text-slate-400 flex flex-wrap items-center justify-between gap-4">
         <span>Tense Quest · B1 English Grammar Adventure</span>
-        <span>No account required · Local browser save enabled</span>
+        <span>No account required · Results saved to Mission Log</span>
       </footer>
     </main>
   );

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Award,
   BookOpen,
@@ -44,10 +44,16 @@ export function ResultsView({
   onBackToDashboard,
 }: ResultsViewProps) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const [studentName, setStudentName] = useState(progress.nickname || 'Agent Nova');
+  const [studentName, setStudentName] = useState(
+    progress.firstName || progress.nickname || 'Agent Nova'
+  );
   const [copiedCode, setCopiedCode] = useState(false);
   const [showMistakeReview, setShowMistakeReview] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'mistakes' | 'all'>('mistakes');
+
+  useEffect(() => {
+    setStudentName(progress.firstName || progress.nickname || 'Agent Nova');
+  }, [progress.firstName, progress.nickname]);
 
   const accuracy = computeOverallAccuracy(progress);
   const rank = getAgentRank(progress);
@@ -104,6 +110,7 @@ export function ResultsView({
           <div>
             <p className="text-xs font-mono text-cyan-300">
               Time Agent Performance Dossier
+              {progress.studentClass ? ` · Class ${progress.studentClass}` : ''}
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-white mt-0.5">
               {displayName} · {rank}

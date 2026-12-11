@@ -15,6 +15,158 @@ export const CHRONOS_SPEED_OPTIONS: ReadonlyArray<{
   { value: 1.25, label: '1.25x' },
 ];
 
+const PREFERRED_MALE_VOICES: Record<ChronosVoiceLanguage, string[]> = {
+  en: [
+    'daniel',
+    'arthur',
+    'oliver',
+    'george',
+    'ryan',
+    'guy',
+    'christopher',
+    'andrew',
+    'brian',
+    'eric',
+    'roger',
+    'google uk english male',
+    'microsoft george',
+    'microsoft ryan',
+    'microsoft guy',
+    'microsoft christopher',
+    'microsoft mark',
+    'microsoft david',
+    'alex',
+    'aaron',
+    'fred',
+    'male',
+  ],
+  fr: [
+    'henri',
+    'thomas',
+    'remy',
+    'rémy',
+    'paul',
+    'alain',
+    'antoine',
+    'nicolas',
+    'claude',
+    'microsoft henri',
+    'microsoft paul',
+    'microsoft claude',
+    'google français',
+    'daniel',
+    'male',
+    'homme',
+  ],
+};
+
+const AVOID_FEMALE_HINTS = [
+  'female',
+  'femme',
+  'samantha',
+  'victoria',
+  'karen',
+  'moira',
+  'tessa',
+  'fiona',
+  'serena',
+  'kate',
+  'susan',
+  'zira',
+  'hazel',
+  'libby',
+  'sonia',
+  'aria',
+  'jenny',
+  'ava',
+  'emma',
+  'amelie',
+  'amélie',
+  'aurelie',
+  'aurélie',
+  'celine',
+  'céline',
+  'chloe',
+  'chloé',
+  'denise',
+  'eloise',
+  'éloïse',
+  'hortense',
+  'julie',
+  'lea',
+  'léa',
+  'marie',
+  'sylvie',
+  'virginie',
+];
+
+function scoreVoice(
+  voice: SpeechSynthesisVoice,
+  language: ChronosVoiceLanguage
+): number {
+  const langLower = voice.lang.toLowerCase();
+  const nameLower = voice.name.toLowerCase();
+
+  const targetPrefix = language === 'fr' ? 'fr' : 'en';
+  if (!langLower.startsWith(targetPrefix)) return -1000;
+
+  let score = 100;
+  if (language === 'en') {
+    if (langLower === 'en-gb') score += 35;
+    else if (langLower === 'en-us') score += 25;
+  } else {
+    if (langLower === 'fr-fr') score += 35;
+    else if (langLower === 'fr-be' || langLower === 'fr-ca') score += 25;
+  }
+
+  if (
+    nameLower.includes('natural') ||
+    nameLower.includes('neural') ||
+    nameLower.includes('online') ||
+    nameLower.includes('enhanced') ||
+    nameLower.includes('premium')
+  ) {
+    score += 30;
+  }
+
+  const preferredList = PREFERRED_MALE_VOICES[language];
+  const matchedIdx = preferredList.findIndex((hint) =>
+    nameLower.includes(hint)
+  );
+  if (matchedIdx !== -1) {
+    score += 120 - matchedIdx * 3;
+  }
+
+  if (AVOID_FEMALE_HINTS.some((hint) => nameLower.includes(hint))) {
+    score -= 90;
+  }
+
+  if (voice.localService) {
+    score += 6;
+  }
+
+  return score;
+}
+
+function pickChronosVoice(
+  voices: SpeechSynthesisVoice[],
+  language: ChronosVoiceLanguage
+): SpeechSynthesisVoice | null {
+  if (!voices.length) return null;
+  let best: SpeechSynthesisVoice | null = null;
+  let bestScore = -999;
+
+  for (const voice of voices) {
+    const sc = scoreVoice(voice, language);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = voice;
+    }
+  }
+
+  return bestScore > 0 ? best : null;
+}
+
 /**
  * Clean stage markers, quotes, and XP tags so spoken dialogue sounds natural and cinematic.
  */
@@ -28,9 +180,6 @@ export function sanitizeChronosSpeechText(raw: string): string {
     .trim();
 }
 
-/**
- * Natural French translations for recurring CHRONOS mentor lines when French voice mode is enabled.
- */
 const FRENCH_EXACT_LINES: Record<string, string> = {
   'Agent, Sector 01 is slipping out of sync. Let us see whether you can separate daily routines and stative verbs from actions unfolding right now—do not guess.':
     "Agent, le Secteur 1 se désynchronise. Voyons si tu sais distinguer les habitudes et les verbes d'état des actions qui se déroulent en ce moment même. Ne devine pas.",
@@ -154,6 +303,9 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
   private activeAbort: AbortController | null = null;
   private meterRafId = 0;
   private cadenceTimer: number | null = null;
+  private startTimeoutId: number | null = null;
+  private watchdogTimerId: number | null = null;
+  private chromeResumeTimerId: number | null = null;
   private activeToken = 0;
 
   private manifestCache: ChronosAudioManifest | null = null;
@@ -162,14 +314,79 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
   private backendVoiceStatusPromise: Promise<boolean> | null = null;
   private backendVoiceConfigured: boolean | null = null;
 
+  private voicesCache: SpeechSynthesisVoice[] = [];
+  private listenersBound = false;
+
   private readonly bufferCache = new Map<string, AudioBuffer>();
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      this.preloadMetadata();
+      this.bindUnlockAndVoices();
+    }
+  }
+
+  private preloadMetadata(): void {
+    void this.loadManifest();
+    void this.checkBackendVoiceStatus();
+  }
+
+  private bindUnlockAndVoices(): void {
+    if (typeof window === 'undefined' || this.listenersBound) return;
+    this.listenersBound = true;
+
+    const handleGesture = () => {
+      this.unlockAudio();
+    };
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture, { passive: true });
+
+    if ('speechSynthesis' in window) {
+      const refresh = () => {
+        try {
+          this.voicesCache = window.speechSynthesis.getVoices();
+        } catch {
+          this.voicesCache = [];
+        }
+      };
+      refresh();
+      window.speechSynthesis.addEventListener?.('voiceschanged', refresh);
+    }
+  }
+
+  public unlockAudio(): void {
+    const ctx = this.ensureAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        if (this.voicesCache.length === 0) {
+          this.voicesCache = window.speechSynthesis.getVoices();
+        }
+      } catch {
+        // Ignore browser speechSynthesis probe errors
+      }
+    }
+  }
 
   public isSupported(): boolean {
     if (typeof window === 'undefined') return false;
+    const win = window as unknown as {
+      speechSynthesis?: SpeechSynthesis;
+      AudioContext?: typeof AudioContext;
+      webkitAudioContext?: typeof AudioContext;
+    };
     return Boolean(
-      window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext
+      win.speechSynthesis || win.AudioContext || win.webkitAudioContext
+    );
+  }
+
+  private hasSpeechSynthesis(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window &&
+      typeof window.SpeechSynthesisUtterance !== 'undefined'
     );
   }
 
@@ -194,6 +411,30 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
       void this.audioCtx.resume().catch(() => {});
     }
     return this.audioCtx;
+  }
+
+  private playTransmissionCue(): void {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || ctx.state !== 'running') return;
+    try {
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.035, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } catch {
+      // Ignore cue errors
+    }
   }
 
   private async loadManifest(): Promise<ChronosAudioManifest> {
@@ -262,6 +503,18 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
       window.clearInterval(this.cadenceTimer);
       this.cadenceTimer = null;
     }
+    if (this.startTimeoutId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.startTimeoutId);
+      this.startTimeoutId = null;
+    }
+    if (this.watchdogTimerId !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.watchdogTimerId);
+      this.watchdogTimerId = null;
+    }
+    if (this.chromeResumeTimerId !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.chromeResumeTimerId);
+      this.chromeResumeTimerId = null;
+    }
     if (this.activeSource) {
       try {
         this.activeSource.onended = null;
@@ -271,6 +524,18 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
         // Ignore already-stopped AudioBufferSourceNode
       }
       this.activeSource = null;
+    }
+    if (this.hasSpeechSynthesis()) {
+      try {
+        if (
+          window.speechSynthesis.speaking ||
+          window.speechSynthesis.pending
+        ) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // Ignore speechSynthesis cancel errors
+      }
     }
   }
 
@@ -285,81 +550,6 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
       this.activeSource.playbackRate.value = Math.max(0.75, Math.min(1.35, rate));
     } catch {
       // Ignore rate change errors
-    }
-  }
-
-  private async resolveAudioBuffer(
-    text: string,
-    language: ChronosVoiceLanguage,
-    utteranceKey: string | undefined,
-    context: ChronosSpeechContext | undefined,
-    signal: AbortSignal
-  ): Promise<AudioBuffer | null> {
-    const audioCtx = this.ensureAudioContext();
-    if (!audioCtx) return null;
-
-    // 1. Check Client AudioBuffer Cache
-    const cacheKey = `${language}:${utteranceKey || ''}:${text}`;
-    const cached = this.bufferCache.get(cacheKey);
-    if (cached) {
-      return cached;
-    }
-
-    // 2. Tier 1: Prerecorded Studio Audio File via manifest.json
-    if (utteranceKey) {
-      const manifest = await this.loadManifest();
-      const clipUrl = manifest[language]?.[utteranceKey];
-      if (clipUrl) {
-        try {
-          const clipRes = await fetch(clipUrl, { signal });
-          if (clipRes.ok) {
-            const arr = await clipRes.arrayBuffer();
-            const decoded = await audioCtx.decodeAudioData(arr.slice(0));
-            this.cacheBuffer(cacheKey, decoded);
-            return decoded;
-          }
-        } catch {
-          // Fall through to backend synthesis if clip failed or aborted
-        }
-      }
-    }
-
-    if (signal.aborted) return null;
-
-    // 3. Tier 2: Secure Backend AI Synthesis (ElevenLabs primary -> Gemini 3.8 TTS)
-    const backendAvailable = await this.checkBackendVoiceStatus();
-    if (!backendAvailable || signal.aborted) {
-      return null;
-    }
-
-    try {
-      const speakRes = await fetch('/api/chronos/speak', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          language,
-          utteranceKey,
-          context,
-        }),
-        signal,
-      });
-
-      if (speakRes.status === 503) {
-        this.backendVoiceConfigured = false;
-        return null;
-      }
-
-      if (!speakRes.ok) {
-        return null;
-      }
-
-      const audioBytes = await speakRes.arrayBuffer();
-      const decoded = await audioCtx.decodeAudioData(audioBytes.slice(0));
-      this.cacheBuffer(cacheKey, decoded);
-      return decoded;
-    } catch {
-      return null;
     }
   }
 
@@ -393,7 +583,6 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
       }
       this.analyser.getByteFrequencyData(this.freqBins);
 
-      // Focus on speech vocal formants (bins 2..28)
       let sum = 0;
       const startBin = 2;
       const endBin = Math.min(28, this.freqBins.length);
@@ -429,10 +618,6 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
     }
   }
 
-  /**
-   * Silent natural-cadence animation envelope when neither prerecorded clips nor server AI keys are configured.
-   * Ensures 3D jaw/gestures still animate cleanly with zero robotic browser speechSynthesis.
-   */
   private playCadenceEnvelope(
     text: string,
     rate: number,
@@ -466,6 +651,214 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
     }, stepMs);
   }
 
+  private speakWithBrowserVoice(
+    cleanedText: string,
+    options: {
+      language: ChronosVoiceLanguage;
+      rate: number;
+      pitch: number;
+    },
+    token: number,
+    wasAlreadySpeaking: boolean,
+    callbacks?: ChronosSpeechCallbacks
+  ): void {
+    if (!this.hasSpeechSynthesis()) {
+      this.playCadenceEnvelope(cleanedText, options.rate, token, callbacks);
+      return;
+    }
+
+    const dispatch = () => {
+      if (token !== this.activeToken) return;
+
+      this.playTransmissionCue();
+
+      const utterance = new window.SpeechSynthesisUtterance(cleanedText);
+      const voices = window.speechSynthesis.getVoices();
+      if (voices.length > 0) {
+        this.voicesCache = voices;
+      }
+      const chosenVoice = pickChronosVoice(
+        voices.length ? voices : this.voicesCache,
+        options.language
+      );
+
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang;
+      } else {
+        utterance.lang = options.language === 'fr' ? 'fr-FR' : 'en-GB';
+      }
+
+      utterance.pitch = Math.max(0.55, Math.min(1.05, options.pitch));
+      utterance.rate = Math.max(0.7, Math.min(1.35, options.rate));
+      utterance.volume = 1;
+
+      let started = false;
+      let pulseIndex = 0;
+      let boundaryDriven = false;
+
+      const startCadence = () => {
+        if (this.cadenceTimer !== null) {
+          window.clearInterval(this.cadenceTimer);
+        }
+        const intervalMs = Math.max(105, Math.round(165 / utterance.rate));
+        this.cadenceTimer = window.setInterval(() => {
+          if (token !== this.activeToken) return;
+          if (!boundaryDriven) {
+            pulseIndex += 1;
+            const intensity =
+              pulseIndex % 3 === 0 ? 0.92 : pulseIndex % 2 === 0 ? 0.68 : 0.44;
+            callbacks?.onPulse?.(pulseIndex, intensity);
+          }
+          boundaryDriven = false;
+        }, intervalMs);
+      };
+
+      // If browser blocks speechSynthesis or no voices exist, run smooth animation cadence
+      this.watchdogTimerId = window.setTimeout(() => {
+        if (token !== this.activeToken || started) return;
+        this.playCadenceEnvelope(cleanedText, options.rate, token, callbacks);
+      }, 650);
+
+      utterance.onstart = () => {
+        if (token !== this.activeToken) return;
+        started = true;
+        if (this.watchdogTimerId !== null) {
+          window.clearTimeout(this.watchdogTimerId);
+          this.watchdogTimerId = null;
+        }
+        callbacks?.onStart?.();
+        callbacks?.onPulse?.(1, 0.85);
+        startCadence();
+
+        // Guard against Chromium 15s speech synthesis stall bug
+        this.chromeResumeTimerId = window.setInterval(() => {
+          if (token !== this.activeToken) return;
+          if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+            try {
+              window.speechSynthesis.pause();
+              window.speechSynthesis.resume();
+            } catch {
+              // Ignore pause/resume quirks
+            }
+          }
+        }, 10000);
+      };
+
+      utterance.onboundary = () => {
+        if (token !== this.activeToken) return;
+        boundaryDriven = true;
+        pulseIndex += 1;
+        callbacks?.onPulse?.(pulseIndex, pulseIndex % 2 === 0 ? 0.96 : 0.72);
+      };
+
+      utterance.onend = () => {
+        if (token !== this.activeToken) return;
+        this.clearActivePlayback();
+        callbacks?.onEnd?.();
+      };
+
+      utterance.onerror = () => {
+        if (token !== this.activeToken) return;
+        if (!started) {
+          if (this.watchdogTimerId !== null) {
+            window.clearTimeout(this.watchdogTimerId);
+            this.watchdogTimerId = null;
+          }
+          this.playCadenceEnvelope(cleanedText, options.rate, token, callbacks);
+        } else {
+          this.clearActivePlayback();
+          callbacks?.onEnd?.();
+        }
+      };
+
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        this.playCadenceEnvelope(cleanedText, options.rate, token, callbacks);
+      }
+    };
+
+    if (wasAlreadySpeaking) {
+      this.startTimeoutId = window.setTimeout(dispatch, 45);
+    } else {
+      dispatch();
+    }
+  }
+
+  private async tryFetchAndPlayClip(
+    url: string,
+    cacheKey: string,
+    rate: number,
+    token: number,
+    signal: AbortSignal,
+    callbacks?: ChronosSpeechCallbacks
+  ): Promise<boolean> {
+    const audioCtx = this.ensureAudioContext();
+    if (!audioCtx) return false;
+    try {
+      const res = await fetch(url, { signal });
+      if (!res.ok || signal.aborted || token !== this.activeToken) return false;
+      const arr = await res.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(arr.slice(0));
+      if (signal.aborted || token !== this.activeToken) return false;
+      this.cacheBuffer(cacheKey, decoded);
+      this.playBufferWithAnalyser(decoded, rate, token, callbacks);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async tryFetchBackendAudio(
+    cleanedText: string,
+    options: {
+      language: ChronosVoiceLanguage;
+      rate: number;
+      pitch: number;
+      utteranceKey?: string;
+      context?: ChronosSpeechContext;
+    },
+    cacheKey: string,
+    token: number,
+    signal: AbortSignal,
+    callbacks?: ChronosSpeechCallbacks
+  ): Promise<boolean> {
+    const audioCtx = this.ensureAudioContext();
+    if (!audioCtx) return false;
+
+    try {
+      const speakRes = await fetch('/api/chronos/speak', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: cleanedText,
+          language: options.language,
+          utteranceKey: options.utteranceKey,
+          context: options.context,
+        }),
+        signal,
+      });
+
+      if (speakRes.status === 502 || speakRes.status === 503) {
+        this.backendVoiceConfigured = false;
+        return false;
+      }
+      if (!speakRes.ok || signal.aborted || token !== this.activeToken) {
+        return false;
+      }
+
+      const audioBytes = await speakRes.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(audioBytes.slice(0));
+      if (signal.aborted || token !== this.activeToken) return false;
+      this.cacheBuffer(cacheKey, decoded);
+      this.playBufferWithAnalyser(decoded, options.rate, token, callbacks);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   public speak(
     text: string,
     options: {
@@ -483,27 +876,85 @@ export class ChronosStudioAudioEngine implements ChronosSpeechProvider {
       return;
     }
 
+    const wasAlreadySpeaking =
+      this.hasSpeechSynthesis() &&
+      (window.speechSynthesis.speaking || window.speechSynthesis.pending);
+
+    this.unlockAudio();
     this.stop();
     const token = this.activeToken;
-    const abortCtrl = new AbortController();
-    this.activeAbort = abortCtrl;
 
-    void this.resolveAudioBuffer(
+    const cacheKey = `${options.language}:${options.utteranceKey || ''}:${cleaned}`;
+
+    // 1. Instant cached studio audio playback
+    const cachedBuffer = this.bufferCache.get(cacheKey);
+    if (cachedBuffer) {
+      this.playBufferWithAnalyser(cachedBuffer, options.rate, token, callbacks);
+      return;
+    }
+
+    // 2. Preloaded manifest check (no async wait if manifest already loaded)
+    const clipUrl = options.utteranceKey
+      ? this.manifestCache?.[options.language]?.[options.utteranceKey]
+      : undefined;
+
+    if (clipUrl) {
+      const abortCtrl = new AbortController();
+      this.activeAbort = abortCtrl;
+      void this.tryFetchAndPlayClip(
+        clipUrl,
+        cacheKey,
+        options.rate,
+        token,
+        abortCtrl.signal,
+        callbacks
+      ).then((played) => {
+        if (!played && token === this.activeToken && !abortCtrl.signal.aborted) {
+          this.speakWithBrowserVoice(
+            cleaned,
+            options,
+            token,
+            false,
+            callbacks
+          );
+        }
+      });
+      return;
+    }
+
+    // 3. Server-side AI TTS (ElevenLabs / billed Gemini TTS) if configured
+    if (this.backendVoiceConfigured === true) {
+      const abortCtrl = new AbortController();
+      this.activeAbort = abortCtrl;
+      void this.tryFetchBackendAudio(
+        cleaned,
+        options,
+        cacheKey,
+        token,
+        abortCtrl.signal,
+        callbacks
+      ).then((played) => {
+        if (!played && token === this.activeToken && !abortCtrl.signal.aborted) {
+          this.speakWithBrowserVoice(
+            cleaned,
+            options,
+            token,
+            false,
+            callbacks
+          );
+        }
+      });
+      return;
+    }
+
+    // 4. Synchronous deep male browser voice fallback (preserves user gesture activation!)
+    this.speakWithBrowserVoice(
       cleaned,
-      options.language,
-      options.utteranceKey,
-      options.context,
-      abortCtrl.signal
-    ).then((buffer) => {
-      if (token !== this.activeToken || abortCtrl.signal.aborted) {
-        return;
-      }
-      if (buffer) {
-        this.playBufferWithAnalyser(buffer, options.rate, token, callbacks);
-      } else {
-        this.playCadenceEnvelope(cleaned, options.rate, token, callbacks);
-      }
-    });
+      options,
+      token,
+      wasAlreadySpeaking,
+      callbacks
+    );
   }
 }
 

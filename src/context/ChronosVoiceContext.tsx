@@ -147,6 +147,7 @@ export function ChronosVoiceProvider({
 
   const replay = useCallback(
     (overrideOptions?: ChronosSpeakOptions) => {
+      chronosVoiceEngine.unlockAudio();
       const target = overrideOptions ?? lastSpoken;
       if (!target) return;
       if (!settingsRef.current.enabled) {
@@ -158,6 +159,7 @@ export function ChronosVoiceProvider({
   );
 
   const toggleMute = useCallback(() => {
+    chronosVoiceEngine.unlockAudio();
     const nextEnabled = !settingsRef.current.enabled;
     onUpdateSettings({ enabled: nextEnabled });
     if (!nextEnabled) {
@@ -167,10 +169,14 @@ export function ChronosVoiceProvider({
 
   const setRate = useCallback(
     (rate: number) => {
+      chronosVoiceEngine.unlockAudio();
       onUpdateSettings({ rate });
       chronosVoiceEngine.updatePlaybackRate(rate);
+      if (isSpeaking && lastSpoken) {
+        dispatchSpeak({ ...lastSpoken, rate }, true);
+      }
     },
-    [onUpdateSettings]
+    [dispatchSpeak, isSpeaking, lastSpoken, onUpdateSettings]
   );
 
   const setLanguage = useCallback(
